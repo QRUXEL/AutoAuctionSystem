@@ -126,6 +126,18 @@ export function ItemPage() {
     refresh();
     watchSend(id, navigate);
   });
+  const removeMany = async (ids: number[], del: boolean) => {
+    setBusy('remove-many');
+    try {
+      const updated = await api<Item>(`/api/items/${id}/photos/remove`, { method: 'POST', body: { ids, delete: del } });
+      refresh(updated);
+      setSelected(0);
+      notifications.show({ color: 'green', message: del ? `${ids.length} photo${ids.length === 1 ? '' : 's'} deleted`
+        : `${ids.length} photo${ids.length === 1 ? '' : 's'} moved to Loose shots` });
+    } catch (e) {
+      notifications.show({ color: 'red', title: 'Not removed', message: (e as Error).message });
+    } finally { setBusy(null); }
+  };
   const duplicate = async () => {
     setBusy('duplicate');
     try {
@@ -255,7 +267,7 @@ export function ItemPage() {
             </Paper>
             <PhotoGrid photos={item.photos} selected={selected} locked={locked} busy={busy}
               onSelect={setSelected} onMove={move} onCrop={setCropping} onAdjust={setAdjusting}
-              onRemove={(p) => detach('photo', p.seq)()} onUpload={upload} />
+              onRemove={(p) => detach('photo', p.seq)()} onUpload={upload} onRemoveMany={removeMany} />
             <Group justify="space-between">
               <Group gap="xs">
                 {!!item.manual_order && !locked && (

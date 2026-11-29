@@ -578,6 +578,17 @@ def loose_delete(body: dict = Body(...)):
         raise HTTPException(422, str(exc))
 
 
+@app.post("/api/items/{item_id}/photos/remove")
+def remove_photos(item_id: int, body: dict = Body(...)):
+    """{"ids": [file ids], "delete": false} moves them to Loose shots; "delete": true deletes them for good."""
+    editable(get_item(item_id))
+    try:
+        ingest.remove_photos(item_id, body.get("ids") or [], bool(body.get("delete")))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    return item_json(get_item(item_id))
+
+
 @app.post("/api/items/{item_id}/files/{kind}/{seq}/detach")
 def detach_file(item_id: int, kind: str, seq: int):
     editable(get_item(item_id))

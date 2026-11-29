@@ -316,10 +316,36 @@ def detach(item_id: int, kind: str, seq: int):
         _place(f["id"], 0)
         for i, rest in enumerate(db.query("SELECT id FROM files WHERE item_id = ? AND kind = ? ORDER BY seq", item_id, kind), 1):
             db.run("UPDATE files SET seq = ? WHERE id = ?", i, rest["id"])
-        if kind == "photo":
-            _start_processing(item_id, photos=True, text=False)
+        # The other photos are not framed again: the frame shows the item number and date, never a photo's position.
     from . import videohost
     videohost.kick()          # an item that lost its video has it removed from the site
+
+
+def remove_photos(item_id: int, file_ids: list, delete: bool = False) -> int:
+    """Takes several photos out of an item at once: to the loose shots, or deleted for good.
+    The item keeps at least one photo."""
+    ids = {int(i) for i in file_ids}
+    with db.lock():
+        photos = db.query("SELECT * FROM files WHERE item_id = ? AND kind = 'photo' ORDER BY seq", item_id)
+        chosen = [f for f in photos if f["id"] in ids]
+        if not chosen or len(chosen) != len(ids):
+            raise ValueError("Some of those photos are not in this item")
+        if len(chosen) >= len(photos):
+            raise ValueError("An item must keep at least one photo")
+        for f in chosen:
+            if f["framed"]:
+                (config.ITEMS / f["framed"]).unlink(missing_ok=True)
+            if delete:
+                (config.ITEMS / f["raw"]).unlink(missing_ok=True)
+                (config.DATA / "thumbs" / f"{f['id']}.jpg").unlink(missing_ok=True)
+                db.run("DELETE FROM files WHERE id = ?", f["id"])
+            else:
+                _place(f["id"], 0)
+        for i, rest in enumerate(db.query("SELECT id FROM files WHERE item_id = ? AND kind = 'photo' ORDER BY seq", item_id), 1):
+            db.run("UPDATE files SET seq = ? WHERE id = ?", i, rest["id"])
+    from . import videohost
+    videohost.kick()          # the first photo is the video's poster
+    return len(chosen)
 
 
 def _renumber(item_id: int):
