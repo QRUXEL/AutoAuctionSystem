@@ -402,13 +402,16 @@ export function ItemPage() {
                 )}
                 {info?.charity?.id ? (
                   <>
-                    <Button color="pink" leftSection={<IconHeartHandshake size={16} />} disabled={missing.length > 0} onClick={() => setManualOpen(true)}>
-                      List on tradera.com for {info.charity.name || 'the charity'}
-                    </Button>
-                    <Text size="xs" c="dimmed">
-                      Only Tradera's own sell form can donate a listing to a charity; this prepares everything for it.
-                      Send below makes an ordinary auction{info.campaign_code ? ` with campaign code ${info.campaign_code}` : ''}.
-                    </Text>
+                    <Group gap={6} wrap="nowrap">
+                      <IconHeartHandshake size={16} color="var(--mantine-color-pink-4)" />
+                      <Text size="xs" c="pink.3">
+                        Send donates the whole sale to <b>{info.charity.name || `charity ${info.charity.id}`}</b>
+                        {info.charity.anonymous ? ' (anonymously)' : ''}.
+                      </Text>
+                    </Group>
+                    <Anchor size="xs" c="dimmed" component="button" onClick={() => setManualOpen(true)} style={{ alignSelf: 'flex-start' }}>
+                      Or list it by hand on tradera.com
+                    </Anchor>
                   </>
                 ) : info?.campaign_code ? (
                   <Text size="xs" c="pink.4">Sent with campaign code {info.campaign_code}. The code is checked against this category first.</Text>

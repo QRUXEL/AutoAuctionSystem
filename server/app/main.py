@@ -130,7 +130,8 @@ def info():
             "counts": counts, "loose": loose, "camera_offset": ingest.camera_offset(),
             "campaign_code": config.settings().get("campaign_code") or "",
             "accepted_bidder_id": config.settings().get("accepted_bidder_id"),
-            "charity": {"id": config.settings().get("charity_id"), "name": config.settings().get("charity_name") or ""},
+            "charity": {"id": config.settings().get("charity_id"), "name": config.settings().get("charity_name") or "",
+                        "anonymous": bool(config.settings().get("charity_anonymous"))},
             "video_host": videohost.BASE_URL if videohost.configured() else None, "video_site": videohost.summary()}
 
 
@@ -654,7 +655,7 @@ def write_settings(body: dict = Body(...)):
 @app.get("/api/auctions")
 def auctions():
     """Published listings with their bidding state, for the Auctions page."""
-    return {"auctions": bids.table(), "now": db.now()}
+    return {"auctions": bids.table(), "now": db.now(), "checks": bids.status()}
 
 
 @app.post("/api/auctions/refresh")
@@ -662,7 +663,7 @@ def auctions_refresh():
     if not config.tradera_ready():
         raise HTTPException(409, "Connect Tradera first")
     n = bids.refresh_all()
-    return {"checked": n, "auctions": bids.table(), "now": db.now()}
+    return {"checked": n, "auctions": bids.table(), "now": db.now(), "checks": bids.status()}
 
 
 @app.get("/api/tradera/shipping-options")
@@ -684,6 +685,17 @@ def category_attributes(category_id: int):
         return tradera.attribute_definitions(category_id)
     except Exception as exc:
         raise HTTPException(502, f"Tradera's attributes for the category could not be fetched: {exc}")
+
+
+@app.get("/api/tradera/charities")
+def charities():
+    """Tradera's charities, for the Settings page."""
+    if not config.get("TRADERA_APP_ID"):
+        return []
+    try:
+        return tradera.charity_list()
+    except Exception as exc:
+        raise HTTPException(502, f"Tradera's charity list could not be fetched: {exc}")
 
 
 @app.get("/api/tradera/pickup")

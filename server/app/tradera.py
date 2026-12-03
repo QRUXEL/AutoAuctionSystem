@@ -72,12 +72,40 @@ def build_payload(item: dict, settings: dict, video_url: str | None = None, end_
         payload["buyItNowPrice"] = item["buy_now_price"]
     if settings.get("vat") is not None:
         payload["vat"] = settings["vat"]
-    if (settings.get("campaign_code") or "").strip():
-        payload["campaignCode"] = settings["campaign_code"].strip()
+    code = (settings.get("campaign_code") or "").strip()
+    # A charity id saved as campaign code (as Musikhjälpen's 3164 once was) is not a campaign code: the charity field carries it.
+    if code and code != str(settings.get("charity_id") or ""):
+        payload["campaignCode"] = code
     attrs = attribute_payload(item)
     if attrs:
         payload["attributeValues"] = attrs
+    if settings.get("charity_id"):
+        # The whole sale is donated. Leaving out "anonymous" makes the gift anonymous, so it is always sent.
+        payload["charity"] = {"id": int(settings["charity_id"]), "anonymous": bool(settings.get("charity_anonymous"))}
     return payload
+
+
+def charity_list() -> list:
+    """Tradera's charities (GET /v4/reference-data/charities), cached a day: [{id, name}]."""
+    def fetch(s):
+        raw = _call(s, "GET", "/v4/reference-data/charities") or []
+        found: list = []
+
+        def walk(node):
+            if isinstance(node, dict):
+                cid = next((node[k] for k in ("id", "charityId") if node.get(k) is not None), None)
+                name = next((node[k] for k in ("name", "displayName", "title") if node.get(k)), None)
+                if cid is not None and isinstance(name, str):
+                    found.append({"id": int(cid), "name": name.strip()})
+                for v in node.values():
+                    if isinstance(v, (dict, list)):
+                        walk(v)
+            elif isinstance(node, list):
+                for v in node:
+                    walk(v)
+        walk(raw)
+        return sorted({c["id"]: c for c in found}.values(), key=lambda c: c["name"].lower())
+    return _cached("charities", fetch)
 
 
 # ---- campaign codes (charity auctions, e.g. Musikhjälpen) ---------------------------

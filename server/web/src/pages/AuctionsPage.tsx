@@ -13,7 +13,7 @@ interface Auction {
   last_bid_at: number | null; bidder: string; winner: string; end: number | null; ended: boolean;
   checked_at: number | null; error: string;
 }
-interface Response { auctions: Auction[]; now: number }
+interface Response { auctions: Auction[]; now: number; checks?: { calls_24h: number; paused_until: number | null } }
 
 type Key = 'title' | 'bid' | 'last_bid_at' | 'bidder' | 'end';
 const kr = (n: number | null | undefined) => (n == null ? '' : `${n.toLocaleString('sv-SE')} kr`);
@@ -110,9 +110,15 @@ export function AuctionsPage() {
         </Group>
       </Group>
       <Text size="xs" c="dimmed">
-        Checked on Tradera every 15 minutes, every 5 in the last day, every minute in the last hour and every 20 seconds in the last 10 minutes.
+        Checked on Tradera every hour, every 30 minutes in the last 6 hours, every 10 in the last hour, every 2 in the last 10 minutes and every 30 seconds after that,
+        within Tradera&apos;s 10 000 calls a day ({data?.checks?.calls_24h ?? 0} used in the last 24 h; past 6 000 only listings in their last hour are followed).
         Tradera doesn&apos;t give bid times, so “Last bid” is when the server first saw the new bid.
       </Text>
+      {!!data?.checks?.paused_until && (
+        <Alert color="orange" variant="light">
+          Tradera&apos;s call limit was reached, so bid checks are paused until {new Date(data.checks.paused_until * 1000).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })}.
+        </Alert>
+      )}
 
       {!isLoading && !data?.auctions.length && <Alert variant="light">No published listings yet. They show up here once they are live on Tradera.</Alert>}
 

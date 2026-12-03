@@ -1,7 +1,6 @@
 import {
   ActionIcon, Alert, Anchor, Autocomplete, Badge, Button, Code, CopyButton, Group, Loader, Center, NumberInput,
-  Paper, PasswordInput, SegmentedControl, Select, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Title, Tooltip,
-} from '@mantine/core';
+  Paper, PasswordInput, SegmentedControl, Select, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Title, Tooltip, Checkbox } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconCheck, IconCopy, IconLogin2, IconPlugConnected, IconX } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -181,17 +180,16 @@ export function SettingsPage() {
       </Section>
 
       <Section title="Charity campaign (Musikhjälpen)">
-        <Text size="sm">
-          Tradera's API can't make a listing that donates to a charity; only the sell form on tradera.com can. Items get a
-          <b> List on tradera.com</b> button that opens that form with this charity chosen and has everything ready to copy.
+        <CharitySelect value={draft.listing.charity_id} name={draft.listing.charity_name}
+          onChange={(id, name) => { setDraft({ ...draft, listing: { ...draft.listing, charity_id: id, charity_name: name } }); setDirty(true); }} />
+        <Checkbox label="Show the donation as anonymous" checked={draft.listing.charity_anonymous}
+          description="Off: Tradera shows that the sale is donated by this account."
+          onChange={(e) => setListing('charity_anonymous', e.currentTarget.checked)} />
+        <Text size="xs" c="dimmed">
+          Every listing sent from here donates the whole sale to this charity (Tradera's own charity setting, through the API).
+          Choose None for ordinary auctions.
         </Text>
-        <Group grow align="flex-end">
-          <TextInput label="Charity on tradera.com" value={draft.listing.charity_name} placeholder="Musikhjälpen"
-            onChange={(e) => setListing('charity_name', e.currentTarget.value)} />
-          <NumberInput label="Its charity id" description="Musikhjälpen = 3164 (from tradera.com/selling/new?charityId=…)" min={0} allowDecimal={false}
-            value={draft.listing.charity_id ?? ''} onChange={(v) => setListing('charity_id', v === '' ? null : Number(v))} />
-        </Group>
-        <Text size="sm" fw={500} mt="sm">Campaign code (only for Send through the API)</Text>
+        <Text size="sm" fw={500} mt="sm">Campaign code (rarely needed; Musikhjälpen doesn't use one)</Text>
         <CampaignPicker value={draft.listing.campaign_code} onChange={(v) => setListing('campaign_code', v)} traderaReady={!!info?.tradera_ready} />
       </Section>
 
@@ -448,6 +446,24 @@ function CampaignPicker({ value, onChange, traderaReady }: { value: string; onCh
         The charity numbers on tradera.com (e.g. Musikhjälpen 3164) are not campaign codes. Musikhjälpen used MH 20 (private) and MHF 20 (companies) in 2020, so the likely codes include MH 26 and MHF 26.
       </Text>
     </Stack>
+  );
+}
+
+/** Tradera's charities (fetched and cached by the server), searchable. */
+function CharitySelect({ value, name, onChange }: { value: number | null; name: string; onChange: (id: number | null, name: string) => void }) {
+  const { data, isLoading, error } = useQuery({ queryKey: ['charities'], queryFn: () => api<{ id: number; name: string }[]>('/api/tradera/charities'),
+    staleTime: 3600_000, retry: false });
+  const list = data ?? [];
+  const options = [
+    { value: '', label: 'None: ordinary auctions' },
+    ...list.map((c) => ({ value: String(c.id), label: `${c.name} (${c.id})` })),
+    ...(value && !list.some((c) => c.id === value) ? [{ value: String(value), label: `${name || 'Charity'} (${value})` }] : []),
+  ];
+  return (
+    <Select label="Charity every listing donates to" searchable data={options} value={value ? String(value) : ''} allowDeselect={false}
+      rightSection={isLoading ? <Loader size="xs" /> : undefined}
+      error={error ? `${(error as Error).message}. The saved charity is still used.` : undefined}
+      onChange={(v) => { const c = list.find((x) => String(x.id) === v); onChange(v ? Number(v) : null, c?.name ?? (v ? name : '')); }} />
   );
 }
 

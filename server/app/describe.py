@@ -42,6 +42,9 @@ def _encode(img: Image.Image) -> dict:
                                          "data": base64.b64encode(buf.getvalue()).decode()}}
 
 
+_NO_FORCED_TOOL: set = set()                         # models that refused a forced tool_choice
+
+
 def _structured(client, tool: dict, messages: list, system: str = "", max_tokens: int = 1500) -> dict:
     """Asks for an answer shaped like the tool's input, on any model.
 
@@ -53,11 +56,15 @@ def _structured(client, tool: dict, messages: list, system: str = "", max_tokens
     kwargs = {"model": config.get("AI_MODEL"), "max_tokens": max_tokens, "tools": [tool], "messages": messages}
     if system:
         kwargs["system"] = system
-    try:
-        msg = client.messages.create(**kwargs, tool_choice={"type": "tool", "name": tool["name"]})
-    except anthropic.BadRequestError as exc:
-        if "tool_choice" not in str(exc):
-            raise
+    msg = None
+    if kwargs["model"] not in _NO_FORCED_TOOL:
+        try:
+            msg = client.messages.create(**kwargs, tool_choice={"type": "tool", "name": tool["name"]})
+        except anthropic.BadRequestError as exc:
+            if "tool_choice" not in str(exc):
+                raise
+            _NO_FORCED_TOOL.add(kwargs["model"])          # don't spend a failing call on this again
+    if msg is None:
         nudge = f"\n\nAnswer only by calling the {tool['name']} tool."
         kwargs["system"] = (system + nudge).strip()
         msg = client.messages.create(**kwargs, tool_choice={"type": "auto"})

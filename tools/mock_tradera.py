@@ -72,6 +72,8 @@ class Handler(BaseHTTPRequestHandler):
             ]})
         if self.path.startswith("/v4/reference-data/item-field-values"):
             return self._send({"vat": [0, 6, 12, 25], "shippingTypes": [{"id": 2, "description": "Postpaket"}, {"id": 6, "description": "Avhämtning"}]})
+        if self.path.startswith("/v4/reference-data/charities"):
+            return self._send([{"id": 3164, "name": "Musikhjälpen"}, {"id": 12, "name": "Rosa Bandet"}, {"id": 77, "name": "Läkare Utan Gränser"}])
         if self.path.startswith("/v4/reference-data/accepted-bidder-types"):
             return self._send([{"id": 1, "description": "Sverige"}, {"id": 4, "description": "EU"}, {"id": 3, "description": "Internationellt"}])
         if self.path.startswith("/v4/listings/request-results"):
@@ -120,6 +122,7 @@ class Handler(BaseHTTPRequestHandler):
                   "campaign:", STATE["requests"][rid]["item"].get("campaignCode"),
                   "ends:", STATE["requests"][rid]["item"].get("customEndDate"), "duration:", STATE["requests"][rid]["item"].get("duration"),
                   "bidders:", STATE["requests"][rid]["item"].get("acceptedBidderId"),
+                  "charity:", json.dumps(STATE["requests"][rid]["item"].get("charity")),
                   "attributes:", json.dumps(STATE["requests"][rid]["item"].get("attributeValues"), ensure_ascii=False),
                   "shipping:", json.dumps(STATE["requests"][rid]["item"].get("shippingOptions")), flush=True)
             return self._send()

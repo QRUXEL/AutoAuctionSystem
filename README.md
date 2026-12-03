@@ -94,12 +94,10 @@ required one is missing. The AI also picks Skick from the category's own list (a
 **Categories.** The AI picks the category from Tradera's own tree in two steps: first the section (e.g. *Hem & Hushåll > Porslin & Glas*),
 then the category inside it, with word matches added. If it can't decide, the item's notes say so and the category is left for you.
 
-**Charity auctions (Musikhjälpen):** set the Tradera campaign code on the Settings page; it is sent with every listing as
-`campaignCode`, and checked with Tradera when entered and before each listing (against the item's category). Tradera's API cannot
-list campaign codes; **Try likely Musikhjälpen codes** asks Tradera about a few guesses. The charity numbers on tradera.com
-(Musikhjälpen = 3164) are not campaign codes; Tradera rejects them. When the check rejects a code, Send still tries adding it to the pending listing (`POST /v4/listings/items/{requestId}/campaign-code`)
-and only goes on if Tradera accepts it there; **Test on Tradera** does the same on a hidden test listing that is never published.
-While a code is rejected both ways, nothing is sent; clear it to send ordinary auctions.
+**Charity auctions (Musikhjälpen):** every listing is sent with Tradera's charity field,
+`"charity": {"id": 3164, "anonymous": false}` (added to `POST /v4/listings/items` in December 2026), so the whole sale is donated
+to the charity chosen in Settings (picked from `GET /v4/reference-data/charities`; 3164 is Musikhjälpen). *Show the donation as
+anonymous* is off by default. Campaign codes are a separate thing and rarely needed; a saved code equal to the charity id is ignored.
 
 The Claude API key for descriptions is set on the Settings page too. Values saved there override the environment variables in Coolify.
 
@@ -192,14 +190,11 @@ it can be deleted or added back. A manual order is kept when photos are added; *
 ## Photo layout
 Every length is a percentage of the photo's short side, and every logo, text or bar is pinned to a corner or edge of the photo, the whole image, or one of the margins. So one layout fits landscape, portrait and square photos alike. The output either keeps each photo's (cropped) shape or crops every photo to a fixed shape. Texts can use `{ref}` (item number) and `{date}`. The editor's previews are rendered by the same code as the real photos; **Re-frame unpublished items** applies a changed layout to items not yet published, keeping manual crops.
 
-## Listing for Musikhjälpen (charity donation)
-Tradera's API can't make a listing that donates to a charity: that only exists in tradera.com's own sell form (the
-"donera till insamling" choice, run with Pennybridge). Other Musikhjälpen listings either come from that form
-(`https://www.tradera.com/selling/new?charityId=3164`) or from Musikhjälpen's own seller account. So each item has
-**List on tradera.com for Musikhjälpen**: it opens that form with the charity chosen, offers the framed photos in order
-(zip or one by one) and every field ready to copy (title, description with the video link, category, Skick, price, end time,
-shipping), and takes the listing's link afterwards. The item then counts as published: the Auctions page follows its bids and
-the video page links to it. The charity (name and id) is set in Settings; 3164 is Musikhjälpen.
+## Listing by hand on tradera.com
+Send donates through the API (see *Charity auctions* above). Each item still has **Or list it by hand on tradera.com**: it opens
+tradera.com's sell form with the charity chosen, offers the framed photos in order (zip or one by one) and every field ready to copy,
+and takes the listing's link afterwards. The item then counts as published: the Auctions page follows its bids and the video page
+links to it.
 
 ## Duplicating an item
 **Duplicate** on an item page makes a new item to review with the same photos (crops and adjustments kept, framed again with the new
@@ -210,8 +205,10 @@ has to be removed on Tradera; the API has no way to do that.
 
 ## Following the bidding (Auctions page)
 Every published listing's Tradera id is stored, and the server reads it from Tradera (`GET /v4/items/{id}`) on a schedule that
-tightens towards the end: every 15 min, every 5 in the last day, every minute in the last hour, every 20 s in the last 10 minutes,
-and once more after the end for the winner. The **Auctions** page shows them in a table sortable by item, current bid, last bid,
+tightens towards the end: every hour, every 30 min in the last 6 hours, every 10 min in the last hour, every 2 min in the last
+10 minutes and every 30 s after that, and once more after the end for the winner. Tradera allows 10 000 calls per method per 24 h:
+past 6 000 checks in 24 h only listings in their last hour are followed, past 9 000 checks stop, and an HTTP 429 pauses them
+(5 min, doubling up to an hour). The page shows the count and any pause. The **Auctions** page shows them in a table sortable by item, current bid, last bid,
 bidder/winner and time left, with the total of current bids. Tradera's API has no bid history, so "last bid" is when the server first
 saw the new highest bid; each change is also kept in the `bids` table.
 
