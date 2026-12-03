@@ -362,14 +362,15 @@ export function ItemPage() {
               <NumberInput label="Buy now" suffix=" kr" min={1} allowDecimal={false} placeholder="Optional" value={form.buy_now_price}
                 disabled={locked} onChange={(v) => set('buy_now_price', v)} />
               {!form.end_at && !item.end_preview.at && (
-                <Select label="Runs for" data={['1', '3', '5', '7', '10', '14'].map((d) => ({ value: d, label: `${d} days` }))}
+                <Select label="Runs for" data={['3', '5', '7', '10', '14'].map((d) => ({ value: d, label: `${d} days` }))}
                   value={form.duration_days} disabled={locked} onChange={(v) => v && set('duration_days', v)} allowDeselect={false} />
               )}
             </Group>
             <Group grow align="flex-end">
               <TextInput type="datetime-local" label="Ends" disabled={locked} value={form.end_at}
                 onChange={(e) => set('end_at', e.currentTarget.value)}
-                description={form.end_at ? 'Set on this item' : item.end_preview.at ? `${item.end_preview.text}: ${item.end_preview.how}` : 'From the number of days'} />
+                description={form.end_at ? 'Set on this item' : item.end_preview.at ? `${item.end_preview.text}: ${item.end_preview.how}` : 'From the number of days'}
+                error={!locked && (endProblem(form.end_at) || (form.end_at === (item.end_at ?? '') && item.end_preview.problem)) || undefined} />
               {form.end_at && !locked && (
                 <Button variant="subtle" size="xs" onClick={() => set('end_at', '')} style={{ flexGrow: 0 }}>Use Settings</Button>
               )}
@@ -508,4 +509,15 @@ export function ItemPage() {
       </Modal>
     </Stack>
   );
+}
+
+/** Tradera auctions run 3 to 14 days from when they are sent. */
+function endProblem(local: string): string {
+  if (!local) return '';
+  const t = new Date(local).getTime() / 1000;
+  if (Number.isNaN(t)) return '';
+  const now = Date.now() / 1000;
+  if (t < now + 3 * 86400 + 900) return 'Tradera auctions must run at least 3 days from when they are sent.';
+  if (t > now + 14 * 86400 - 900) return 'Tradera auctions can run at most 14 days.';
+  return '';
 }

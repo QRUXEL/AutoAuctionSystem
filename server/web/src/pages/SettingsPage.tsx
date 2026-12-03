@@ -198,7 +198,7 @@ export function SettingsPage() {
           { value: 'staggered', label: 'One after another' }]}
           value={draft.listing.end_mode} onChange={(v) => setListing('end_mode', v as Listing['end_mode'])} />
         {draft.listing.end_mode === 'duration' ? (
-          <Select label="Runs for" data={['1', '3', '5', '7', '10', '14'].map((d) => ({ value: d, label: `${d} day${d === '1' ? '' : 's'}` }))} w={200}
+          <Select label="Runs for" data={['3', '5', '7', '10', '14'].map((d) => ({ value: d, label: `${d} day${d === '1' ? '' : 's'}` }))} w={200}
             value={String(draft.listing.duration_days)} onChange={(v) => v && setListing('duration_days', Number(v))} allowDeselect={false} />
         ) : (
           <Group align="flex-end" grow>
@@ -469,11 +469,12 @@ function CharitySelect({ value, name, onChange }: { value: number | null; name: 
 
 /** When the next item sent would end, with the saved settings. */
 function EndPreview({ dirty }: { dirty: boolean }) {
-  const { data } = useQuery({ queryKey: ['end-preview'], queryFn: () => api<{ at: string | null; text: string; how: string }>('/api/settings/end-preview') });
+  const { data } = useQuery({ queryKey: ['end-preview'], queryFn: () => api<{ at: string | null; text: string; how: string; problem?: string }>('/api/settings/end-preview') });
   if (!data) return null;
   return (
-    <Text size="sm" c={data.at ? 'teal.4' : 'dimmed'}>
-      {data.at ? `The next item sent ends ${data.text} (${data.how}).` : `Items run for the chosen number of days.`}
+    <Text size="sm" c={data.problem ? 'red.4' : data.at ? 'teal.4' : 'dimmed'}>
+      {data.at ? `The next item sent ends ${data.text} (${data.how}).` : `Items run for the chosen number of days (Tradera allows 3 to 14).`}
+      {data.problem && ` ${data.problem}`}
       {dirty && ' Save to update.'}
     </Text>
   );

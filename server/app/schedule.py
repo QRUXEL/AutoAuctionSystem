@@ -16,7 +16,21 @@ from zoneinfo import ZoneInfo
 from . import db
 
 TZ = ZoneInfo(os.getenv("LISTING_TIMEZONE", "Europe/Stockholm"))
-MIN_AHEAD = 3600                      # Tradera needs some time before an auction can end; refuse closer ends
+MIN_AHEAD = 3 * 86400 + 900          # Tradera auctions run at least 3 days (CustomEndDateTooSoon); 15 min margin
+MAX_AHEAD = 14 * 86400 - 900         # ... and at most 14 days
+
+
+def problem(end: float | None, now: float | None = None) -> str:
+    """Why Tradera would refuse this end time, or ''."""
+    if not end:
+        return ""
+    now = now or time.time()
+    if end < now + MIN_AHEAD:
+        return (f"Tradera auctions must run at least 3 days, so the earliest end for an auction sent now is "
+                f"{human(now + MIN_AHEAD)}.")
+    if end > now + MAX_AHEAD:
+        return f"Tradera auctions can run at most 14 days, so the latest end for an auction sent now is {human(now + MAX_AHEAD)}."
+    return ""
 
 
 def parse_local(text: str | None) -> float | None:
@@ -82,13 +96,13 @@ def reserve(item_id: int, settings: dict) -> float | None:
         if end is None:
             db.update_item(item_id, listing_end_at=None)
             return None
-        if end < time.time() + MIN_AHEAD:
-            raise ValueError(f"The end time {human(end)} ({how}) is in the past or less than an hour away. "
-                             "Change it on the item or in Settings.")
+        why = problem(end)
+        if why:
+            raise ValueError(f"The end time {human(end)} ({how}) won't work: {why} Change it on the item or in Settings.")
         db.update_item(item_id, listing_end_at=end)
         return end
 
 
 def duration_for(end: float) -> int:
     """Tradera still wants a duration in days alongside an exact end."""
-    return max(1, math.ceil((end - time.time()) / 86400))
+    return min(14, max(3, math.ceil((end - time.time()) / 86400)))

@@ -36,7 +36,7 @@ export interface Item {
   copied_from: number | null;
   end_at: string | null;
   listing_end_at: number | null;
-  end_preview: { at: string | null; text: string; how: string };
+  end_preview: { at: string | null; text: string; how: string; problem?: string };
   shipping_override: string;
   shipping_options: Listing['shipping_options'];
   accepted_bidder_override: number | null;

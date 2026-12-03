@@ -82,7 +82,8 @@ def item_json(item: dict) -> dict:
     } for f in files if f["kind"] == "photo"]
     item["changed_since_sent"] = item["status"] == "sent" and _changed_since_sent(item["id"])
     end, how = schedule.resolve(item, config.settings())
-    item["end_preview"] = {"at": schedule.to_local(end) if end else None, "text": (schedule.human(end) if end else "") , "how": how}
+    item["end_preview"] = {"at": schedule.to_local(end) if end else None, "text": (schedule.human(end) if end else "") , "how": how,
+                            "problem": "" if item.get("listing_end_at") and item["status"] in ("sent", "published") else schedule.problem(end)}
     item["shipping_options"] = tradera.item_shipping(item, config.settings())
     host = videohost.view(item["id"])
     item["video_host"] = host
@@ -716,7 +717,8 @@ def bidder_types():
 def end_preview():
     """When the next item sent would end, with the current settings."""
     end, how = schedule.resolve({"id": 0, "end_at": "", "listing_end_at": None}, config.settings())
-    return {"at": schedule.to_local(end) if end else None, "text": schedule.human(end) if end else "", "how": how}
+    return {"at": schedule.to_local(end) if end else None, "text": schedule.human(end) if end else "", "how": how,
+            "problem": schedule.problem(end)}
 
 
 @app.post("/api/settings/campaign-check")

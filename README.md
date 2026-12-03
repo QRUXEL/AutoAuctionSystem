@@ -79,7 +79,7 @@ tradera.com or how long they are kept, so don't leave them waiting for days.
 
 **When auctions end** (Settings): after a number of days, all at one fixed time, or one after another (the first at a set
 time, each next one sent X minutes after the previous one). An item can have its own end time, which keeps it out of the line-up;
-an item sent again keeps its end time. Times are Swedish time, sent to Tradera as `customEndDate`.
+an item sent again keeps its end time. Times are Swedish time, sent to Tradera as `customEndDate`. Tradera auctions run 3 to 14 days, so an end time less than 3 days (plus 15 min) after sending, or more than 14 days, is refused before sending (Tradera answers `CustomEndDateTooSoon` otherwise); Settings and the item page show it in red.
 
 **Shipping and buyers** (Settings, and per item): Tradera's own shipping products and buyer regions are fetched and cached for a
 day, and chosen with checkboxes and a dropdown; no ids to type. **Buyer collects** adds pickup: sent as Tradera's pickup option when

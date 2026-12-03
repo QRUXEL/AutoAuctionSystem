@@ -55,7 +55,7 @@ def build_payload(item: dict, settings: dict, video_url: str | None = None, end_
         "description": description,
         "categoryId": item["category_id"],
         "itemType": settings["item_type"],
-        "duration": item.get("duration_days") or settings["duration_days"],
+        "duration": min(14, max(3, int(item.get("duration_days") or settings["duration_days"]))),
         "restarts": settings["restarts"],
         "startPrice": item.get("start_price") or settings["start_price"],
         "acceptedBidderId": item["accepted_bidder_override"] if item.get("accepted_bidder_override") else settings["accepted_bidder_id"],
