@@ -140,6 +140,8 @@ def _video_item(cam: float | None, received: float):
 def _place(file_id: int, item_id: int):
     """Moves a stored file into an item (or to the loose shots with item_id 0)."""
     f = db.one("SELECT * FROM files WHERE id = ?", file_id)
+    if not f["raw"]:
+        raise ValueError("This file's camera original was deleted, so it can't be moved; it can only be deleted")
     ext = Path(f["raw"]).suffix.lower()
     if item_id:
         seq = _count(item_id, f["kind"]) + 1
@@ -163,6 +165,72 @@ COPY_FIELDS = ("title", "description", "category_id", "category_path", "start_pr
                "attributes", "shipping_override", "accepted_bidder_override", "manual_order", "end_at")
 
 
+def _copy_without_original(f: dict, new_id: int):
+    if f["kind"] == "photo":
+        if not (f["framed"] and (config.ITEMS / f["framed"]).is_file()):
+            return
+        fid = db.run("INSERT INTO files (item_id, kind, seq, raw, received_at, name, cam_time, shot_at, crop, crop_auto, adjust)"
+                     " VALUES (?, 'photo', ?, '', ?, ?, ?, ?, ?, ?, ?)", new_id, f["seq"], db.now(), f["name"], f["cam_time"],
+                     f["shot_at"], f["crop"] or "", f["crop_auto"] or "", f["adjust"] or "")
+        rel = f"{new_id}/framed/p{fid}.jpg"
+        (config.ITEMS / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(config.ITEMS / f["framed"], config.ITEMS / rel)
+        db.run("UPDATE files SET framed = ? WHERE id = ?", rel, fid)
+    elif f["web"] and (config.DATA / f["web"]).is_file():
+        fid = db.run("INSERT INTO files (item_id, kind, seq, raw, received_at, name, cam_time, shot_at, web_status)"
+                     " VALUES (?, 'video', ?, '', ?, ?, ?, ?, 'ready')", new_id, f["seq"], db.now(), f["name"], f["cam_time"], f["shot_at"])
+        rel = f"web/{fid}.mp4"
+        shutil.copy2(config.DATA / f["web"], config.DATA / rel)
+        db.run("UPDATE files SET web = ? WHERE id = ?", rel, fid)
+        videos.ensure_token(fid)
+
+
+def purge_originals(apply: bool = False, keep_newer_than: float = 900) -> dict:
+    """Deletes the camera originals (each item's raw/ folder and the loose shots) to free space.
+    Photos keep their framed copy and videos their web copy; files that have neither (loose shots, photos
+    never framed, videos without a web copy) are deleted outright. Files received in the last
+    keep_newer_than seconds are left alone so a capture in progress isn't broken."""
+    now = time.time()
+    out = {"originals": 0, "bytes": 0, "rows_removed": 0, "kept_recent": 0, "orphans": 0, "applied": apply}
+    with db.lock():
+        for f in db.query("SELECT * FROM files"):
+            f = dict(f)
+            if not f["raw"]:
+                continue
+            if (f["received_at"] or 0) > now - keep_newer_than:
+                out["kept_recent"] += 1
+                continue
+            path = config.ITEMS / f["raw"]
+            size = path.stat().st_size if path.is_file() else 0
+            keeps = bool(f["item_id"]) and (
+                (f["kind"] == "photo" and bool(f["framed"]) and (config.ITEMS / f["framed"]).is_file()) or
+                (f["kind"] == "video" and bool(f["web"]) and f["web_status"] == "ready" and (config.DATA / f["web"]).is_file()))
+            out["originals"] += 1
+            out["bytes"] += size
+            if not keeps:
+                out["rows_removed"] += 1
+            if not apply:
+                continue
+            path.unlink(missing_ok=True)
+            if keeps:
+                db.run("UPDATE files SET raw = '' WHERE id = ?", f["id"])
+            else:
+                _unlink(f["framed"])
+                (config.DATA / "thumbs" / f"{f['id']}.jpg").unlink(missing_ok=True)
+                db.run("DELETE FROM files WHERE id = ?", f["id"])
+        known = {r["raw"] for r in db.query("SELECT raw FROM files WHERE raw != ''")}
+        for path in list(config.ITEMS.glob("*/raw/*")) + list(config.ITEMS.glob("loose/*")):
+            rel = str(path.relative_to(config.ITEMS))
+            if path.is_file() and rel not in known and path.stat().st_mtime < now - keep_newer_than:
+                out["orphans"] += 1
+                out["bytes"] += path.stat().st_size
+                if apply:
+                    path.unlink(missing_ok=True)
+    out["gb"] = round(out["bytes"] / 1e9, 2)
+    log.info("purge originals (%s): %s", "applied" if apply else "dry run", out)
+    return out
+
+
 def duplicate_item(item_id: int) -> int:
     """A new item to review with the same text, settings and photos (crops and adjustments kept, framed again
     with the new number) and videos (prepared for the web again). Nothing on Tradera is touched."""
@@ -183,10 +251,11 @@ def duplicate_item(item_id: int) -> int:
     (config.ITEMS / str(new_id) / "raw").mkdir(parents=True, exist_ok=True)
     photos = []
     for f in files:
+        if not has_original(f):
+            _copy_without_original(f, new_id)           # the original was deleted: copy the framed photo / web video
+            continue
         ext = Path(f["raw"]).suffix.lower()
         src_path = config.ITEMS / f["raw"]
-        if not src_path.exists():
-            continue
         fid = db.run("INSERT INTO files (item_id, kind, seq, raw, received_at, name, cam_time, shot_at, crop, crop_auto, adjust)"
                      " VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)", new_id, f["kind"], f["seq"], db.now(), f["name"], f["cam_time"],
                      f["shot_at"], f["crop"] or "", f["crop_auto"] or "", f["adjust"] or "")
@@ -336,7 +405,10 @@ def remove_photos(item_id: int, file_ids: list, delete: bool = False) -> int:
             if f["framed"]:
                 (config.ITEMS / f["framed"]).unlink(missing_ok=True)
             if delete:
-                (config.ITEMS / f["raw"]).unlink(missing_ok=True)
+                _unlink(f["raw"])
+                (config.DATA / "thumbs" / f"{f['id']}.jpg").unlink(missing_ok=True)
+                db.run("DELETE FROM files WHERE id = ?", f["id"])
+            elif not f["raw"]:                         # nothing to keep as a loose shot without the original
                 (config.DATA / "thumbs" / f"{f['id']}.jpg").unlink(missing_ok=True)
                 db.run("DELETE FROM files WHERE id = ?", f["id"])
             else:
@@ -365,7 +437,7 @@ def delete_loose(file_ids: list) -> int:
     with db.lock():
         files = _loose(file_ids)
         for f in files:
-            (config.ITEMS / f["raw"]).unlink(missing_ok=True)
+            _unlink(f["raw"])
             (config.DATA / "thumbs" / f"{f['id']}.jpg").unlink(missing_ok=True)
             db.run("DELETE FROM files WHERE id = ?", f["id"])
         return len(files)
@@ -408,8 +480,29 @@ def reorder_photos(item_id: int, order: list | None):
         db.update_item(item_id, manual_order=1)
 
 
+def has_original(f: dict) -> bool:
+    return bool(f.get("raw")) and (config.ITEMS / f["raw"]).is_file()
+
+
+def source(f: dict):
+    """The best file to show for a photo: the camera original, or the framed photo once the original is gone."""
+    if has_original(f):
+        return config.ITEMS / f["raw"]
+    if f.get("framed") and (config.ITEMS / f["framed"]).is_file():
+        return config.ITEMS / f["framed"]
+    return None
+
+
+def _unlink(rel: str | None):
+    if rel:
+        (config.ITEMS / rel).unlink(missing_ok=True)
+
+
 def frame_one(f: dict, cfg: dict | None = None):
-    """(Re)frames one photo, honouring its manual crop. Returns the cropped image for the AI."""
+    """(Re)frames one photo, honouring its manual crop. Returns the cropped image for the AI.
+    Without the camera original (deleted to save space) the framed photo is kept as it is."""
+    if not has_original(f):
+        return
     cfg = cfg or imaging.frame_config()
     raw = config.ITEMS / f["raw"]
     # named by the file, not its position, so reordering photos never makes two of them share a file
@@ -433,8 +526,8 @@ def process(item_id: int, photos: bool = True, text: bool = True):
     fields = {"status": "review"}
     if text:
         try:
-            crops = [imaging.cropped(config.ITEMS / f["raw"], cfg, json.loads(f["crop"]) if f["crop"] else None)[0]
-                     for f in files]
+            crops = [imaging.cropped(source(f), cfg, json.loads(f["crop"]) if f["crop"] and has_original(f) else None)[0]
+                     for f in files if source(f)]
             fields.update(describe.describe(crops))
         except Exception as exc:  # the photos are still usable; a person can write the text
             log.exception("describe failed for item %s", item_id)

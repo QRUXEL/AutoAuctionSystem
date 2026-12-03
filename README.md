@@ -229,3 +229,10 @@ Matching is by time, so test shots never end up in a listing:
 5. Everything else lands in **Loose shots**, where you can delete it, add it to an item, or make a new item from it. A wrong photo can also be moved out of an item.
 
 An item is processed once all its photos are in, or `GRACE_SECONDS` (default 120, set on the Settings page) after the end of the capture and the last upload. `python tools/test_matching.py` runs the whole scenario against a local server.
+
+## Deleting the camera originals
+`POST /api/admin/purge-originals` counts the camera originals (each item's `raw/` folder and the loose shots); with
+`{"apply": true}` it deletes them. Photos keep their framed copy and videos their web copy; loose shots, photos never framed
+and videos without a web copy are deleted outright. Files received in the last 15 minutes are left alone. Afterwards those
+photos can't be cropped, adjusted, re-framed or moved to Loose shots (Remove deletes them); Duplicate copies the framed
+photos and web videos instead. New captures keep their originals until the next purge.

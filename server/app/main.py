@@ -72,7 +72,8 @@ def item_json(item: dict) -> dict:
     item["photos"] = [{
         "seq": f["seq"],
         "framed": _url(f["framed"]),
-        "raw": f"/media/{f['raw']}",
+        "raw": f"/media/{f['raw']}" if f["raw"] else _url(f["framed"]),
+        "has_original": bool(f["raw"]),
         "id": f["id"],
         "preview": f"/api/items/{item['id']}/photos/{f['seq']}/preview?f={f['id']}",
         "crop": json.loads(f["crop"] or f["crop_auto"] or "null"),
@@ -87,7 +88,8 @@ def item_json(item: dict) -> dict:
     item["shipping_options"] = tradera.item_shipping(item, config.settings())
     host = videohost.view(item["id"])
     item["video_host"] = host
-    item["videos"] = [{"seq": f["seq"], "url": f"/media/{f['raw']}", "name": f["name"],
+    item["videos"] = [{"seq": f["seq"], "url": f"/media/{f['raw']}" if f["raw"] else
+                       (f"/v/{videos.ensure_token(f['id'])}/video.mp4" if f["web_status"] == "ready" else None), "name": f["name"],
                        # with the video site set up, the public link is streamhjalpen.tv's; otherwise this server's /v page
                        "public_url": (host or {}).get("url") if host is not None else (videos.public_url(f["token"]) if f["token"] else None),
                        "public_path": None if host is not None else (f"/v/{f['token']}" if f["token"] else None),
@@ -101,6 +103,12 @@ def get_item(item_id: int) -> dict:
     if not item:
         raise HTTPException(404, "No such item")
     return item
+
+
+def _need_original(f: dict):
+    if not ingest.has_original(f):
+        raise HTTPException(409, "This photo's camera original was deleted to save space, so it can't be cropped or adjusted "
+                                 "any more. Add a new photo instead.")
 
 
 def get_photo(item_id: int, seq: int) -> dict:
@@ -342,7 +350,10 @@ def photo_preview(item_id: int, seq: int):
     f = get_photo(item_id, seq)
     out = config.ITEMS / str(item_id) / "preview" / f"p{f['id']}.jpg"     # by file, so reordering can't mix them up
     if not out.exists():
-        imaging.preview(config.ITEMS / f["raw"], out)
+        src = ingest.source(f)
+        if not src:
+            raise HTTPException(404, "The photo's files are gone")
+        imaging.preview(src, out)
     return FileResponse(out, headers={"Cache-Control": "private, max-age=3600"})
 
 
@@ -380,6 +391,7 @@ def reorder_photos(item_id: int, body: dict = Body(...)):
 def set_crop(item_id: int, seq: int, body: dict = Body(...)):
     editable(get_item(item_id))
     f = get_photo(item_id, seq)
+    _need_original(f)
     try:
         crop = {k: float(body[k]) for k in ("x", "y", "w", "h")}
     except (KeyError, TypeError, ValueError):
@@ -395,6 +407,7 @@ def set_crop(item_id: int, seq: int, body: dict = Body(...)):
 def reset_crop(item_id: int, seq: int):
     editable(get_item(item_id))
     f = get_photo(item_id, seq)
+    _need_original(f)
     db.run("UPDATE files SET crop = '' WHERE id = ?", f["id"])
     ingest.frame_one(get_photo(item_id, seq))
     return item_json(get_item(item_id))
@@ -409,6 +422,11 @@ def set_adjust(item_id: int, seq: int, body: dict = Body(...)):
     value = "" if not any(adj.values()) else json.dumps(adj)
     targets = db.query("SELECT * FROM files WHERE item_id = ? AND kind = 'photo'", item_id) if body.get("all") \
         else [get_photo(item_id, seq)]
+    if not body.get("all"):
+        _need_original(targets[0])
+    targets = [f for f in targets if ingest.has_original(f)]
+    if not targets:
+        _need_original({})
     cfg = imaging.frame_config()
     for f in targets:
         db.run("UPDATE files SET adjust = ? WHERE id = ?", value, f["id"])
@@ -423,6 +441,7 @@ def adjust_preview(item_id: int, seq: int, body: dict = Body(...)):
     f = get_photo(item_id, seq)
     cfg = imaging.frame_config()
     cfg = {**cfg, "canvas": {**cfg["canvas"], "long_side": 1000}}
+    _need_original(f)
     photo, _ = imaging.cropped(config.ITEMS / f["raw"], cfg, json.loads(f["crop"]) if f["crop"] else None)
     buf = io.BytesIO()
     imaging.frame_image(photo, cfg, f"#{item_id:04d}", layout.clean_adjust(body)).save(buf, "JPEG", quality=85)
@@ -610,7 +629,10 @@ def file_thumb(file_id: int):
         raise HTTPException(404)
     out = config.DATA / "thumbs" / f"{file_id}.jpg"
     if not out.exists():
-        imaging.preview(config.ITEMS / f["raw"], out, size=480)
+        src = ingest.source(f)
+        if not src:
+            raise HTTPException(404, "The photo's files are gone")
+        imaging.preview(src, out, size=480)
     return FileResponse(out, headers={"Cache-Control": "private, max-age=86400"})
 
 
@@ -713,6 +735,12 @@ def bidder_types():
         return []
     
 
+@app.post("/api/admin/purge-originals")
+def purge_originals(body: dict = Body(default={})):
+    """Deletes the camera originals. Without {"apply": true} it only counts what would go."""
+    return ingest.purge_originals(apply=body.get("apply") is True)
+
+
 @app.get("/api/settings/end-preview")
 def end_preview():
     """When the next item sent would end, with the current settings."""
@@ -800,14 +828,14 @@ def layout_preview(body: dict = Body(...)):
     source = None
     if body.get("file_id"):
         f = db.one("SELECT raw FROM files WHERE id = ? AND kind = 'photo'", int(body["file_id"]))
-        source = config.ITEMS / f["raw"] if f else None
+        source = config.ITEMS / f["raw"] if f and f["raw"] else None
     data = imaging.layout_preview(cfg, source, TEST_SHAPES.get(body.get("test") or ""), int(body.get("size") or 900))
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/layout/samples")
 def layout_samples():
-    rows = db.query("SELECT id, item_id, seq, name FROM files WHERE kind = 'photo' ORDER BY id DESC LIMIT 24")
+    rows = db.query("SELECT id, item_id, seq, name FROM files WHERE kind = 'photo' AND raw != '' ORDER BY id DESC LIMIT 24")
     return [{"id": r["id"], "label": (f"#{r['item_id']:04d} photo {r['seq']}" if r["item_id"] else f"Loose: {r['name']}"),
              "thumb": f"/api/files/{r['id']}/thumb"} for r in rows]
 
