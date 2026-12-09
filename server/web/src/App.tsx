@@ -1,7 +1,7 @@
 import { AppShell, Badge, Burger, Group, NavLink, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
-  IconAlertTriangle, IconChecklist, IconCloudUpload, IconInbox, IconLayoutGrid, IconFrame, IconPhotoQuestion, IconSettings, IconSparkles, IconClockPause, IconGavel } from '@tabler/icons-react';
+  IconAlertTriangle, IconChecklist, IconCloudUpload, IconInbox, IconLayoutGrid, IconFrame, IconPhotoQuestion, IconSettings, IconSparkles, IconClockPause, IconGavel, IconCamera } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
@@ -12,6 +12,7 @@ import { ItemPage } from './pages/ItemPage';
 import { ItemsPage, VIEWS } from './pages/ItemsPage';
 import { LayoutPage } from './pages/LayoutPage';
 import { LoosePage } from './pages/LoosePage';
+import { OriginalsPage } from './pages/OriginalsPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 const ICONS = { sent: IconClockPause, review: IconChecklist, incoming: IconInbox, published: IconCloudUpload, problems: IconAlertTriangle, all: IconLayoutGrid };
@@ -71,6 +72,8 @@ export function App() {
         <NavLink component={Link} to="/loose" onClick={close} active={pathname === '/loose'} label="Loose shots"
           leftSection={<IconPhotoQuestion size={18} />} mt="xs"
           rightSection={info?.loose ? <Badge size="sm" variant="light" color="gray">{info.loose}</Badge> : null} />
+        <NavLink component={Link} to="/originals" onClick={close} active={pathname === '/originals'} label="Camera originals"
+          leftSection={<IconCamera size={18} />} />
         <Stack gap={2} mt="auto">
           <NavLink component={Link} to="/layout" onClick={close} active={pathname === '/layout'} label="Photo layout" leftSection={<IconFrame size={18} />} />
           <NavLink component={Link} to="/settings" onClick={close} active={pathname === '/settings'} label="Settings" leftSection={<IconSettings size={18} />} />
@@ -86,6 +89,7 @@ export function App() {
           <Route path="/auctions" element={<AuctionsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/loose" element={<LoosePage />} />
+          <Route path="/originals" element={<OriginalsPage />} />
           <Route path="/layout" element={<LayoutPage />} />
           <Route path="*" element={<Navigate to="/review" replace />} />
         </Routes>

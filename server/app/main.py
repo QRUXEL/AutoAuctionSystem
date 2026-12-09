@@ -12,8 +12,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import Body, FastAPI, HTTPException, Request, UploadFile, File
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi import Body, FastAPI, Form, HTTPException, Request, UploadFile, File
+from fastapi.responses import FileResponse, StreamingResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import config, db, describe, ftp, imaging, ingest, layout, station, tradera, videos, videohost, schedule, bids
@@ -564,6 +564,96 @@ def _ids(body: dict) -> list:
     if not isinstance(ids, list) or not ids:
         raise HTTPException(422, "Nothing selected")
     return ids
+
+
+# ---- camera originals (as the camera sent them over FTP) --------------------------------------
+@app.get("/api/originals")
+def list_originals(kind: str = "photo"):
+    kinds = ("photo", "video") if kind == "all" else (kind,)
+    rows = db.query(f"SELECT f.*, i.title AS item_title, i.status AS item_status FROM files f LEFT JOIN items i ON i.id = f.item_id"
+                    f" WHERE f.raw != '' AND f.kind IN ({', '.join('?' for _ in kinds)})"
+                    f" ORDER BY f.item_id = 0, f.item_id DESC, f.kind, f.seq, COALESCE(f.shot_at, f.received_at)", *kinds)
+    out = []
+    for f in rows:
+        path = config.ITEMS / f["raw"]
+        try:
+            size = path.stat().st_size
+        except OSError:
+            continue
+        out.append({"id": f["id"], "kind": f["kind"], "item_id": f["item_id"], "item_title": f["item_title"] or "",
+                    "item_status": f["item_status"] or "", "seq": f["seq"], "name": _original_name(f), "size": size,
+                    "shot_at": f["shot_at"], "received_at": f["received_at"],
+                    "thumb": f"/api/files/{f['id']}/thumb" if f["kind"] == "photo" else None,
+                    "url": f"/api/originals/{f['id']}"})
+    return out
+
+
+def _original_name(f: dict) -> str:
+    """The camera's own file name (DSC01234.JPG), or one made from the stored file."""
+    name = Path(f["name"] or "").name
+    return name or Path(f["raw"]).name
+
+
+@app.get("/api/originals/{file_id}")
+def download_original(file_id: int):
+    f = db.one("SELECT * FROM files WHERE id = ? AND raw != ''", file_id)
+    if not f or not (config.ITEMS / f["raw"]).is_file():
+        raise HTTPException(404, "That camera original is gone")
+    return FileResponse(config.ITEMS / f["raw"], filename=_original_name(f))
+
+
+@app.post("/api/originals/zip")
+def download_originals(ids: str = Form(...)):
+    """The chosen originals, byte for byte, in one zip (stored, not recompressed). Posted from a plain form so the
+    browser saves it as it arrives instead of holding it all in memory."""
+    import zipfile
+    wanted = [int(x) for x in ids.replace(",", " ").split() if x.strip().isdigit()]
+    if not wanted:
+        raise HTTPException(422, "Pick at least one file")
+    rows = db.query(f"SELECT * FROM files WHERE raw != '' AND id IN ({', '.join('?' for _ in wanted)})", *wanted)
+    entries, used = [], set()
+    for f in sorted(rows, key=lambda r: (r["item_id"], r["kind"], r["seq"], r["id"])):
+        path = config.ITEMS / f["raw"]
+        if not path.is_file():
+            continue
+        folder = f"{f['item_id']:04d}" if f["item_id"] else "loose"
+        name = f"{folder}/{_original_name(f)}"
+        if name in used:                                   # two files with the same camera name
+            stem, dot, ext = name.rpartition(".")
+            name = f"{stem}-{f['id']}{dot}{ext}" if dot else f"{name}-{f['id']}"
+        used.add(name)
+        entries.append((path, name))
+    if not entries:
+        raise HTTPException(404, "Those camera originals are gone")
+
+    class _Pipe(io.RawIOBase):                            # zipfile writes into this; the response reads from it
+        def __init__(self):
+            self.chunks = []
+        def writable(self):
+            return True
+        def write(self, b):
+            self.chunks.append(bytes(b))
+            return len(b)
+
+    def stream():
+        pipe = _Pipe()
+        with zipfile.ZipFile(pipe, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+            for path, name in entries:
+                with open(path, "rb") as src, z.open(name, "w", force_zip64=True) as dst:
+                    while chunk := src.read(1 << 20):
+                        dst.write(chunk)
+                        if pipe.chunks:
+                            yield b"".join(pipe.chunks)
+                            pipe.chunks.clear()
+                if pipe.chunks:
+                    yield b"".join(pipe.chunks)
+                    pipe.chunks.clear()
+        if pipe.chunks:
+            yield b"".join(pipe.chunks)
+
+    stamp = time.strftime("%Y%m%d-%H%M")
+    return StreamingResponse(stream(), media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="originaler-{stamp}.zip"'})
 
 
 @app.get("/api/loose")

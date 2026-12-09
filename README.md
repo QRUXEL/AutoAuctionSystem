@@ -230,6 +230,12 @@ Matching is by time, so test shots never end up in a listing:
 
 An item is processed once all its photos are in, or `GRACE_SECONDS` (default 120, set on the Settings page) after the end of the capture and the last upload. `python tools/test_matching.py` runs the whole scenario against a local server.
 
+## Camera originals
+**Camera originals** in the menu lists every file as the camera sent it (no crop, frame or adjustment), grouped by item with
+Loose shots last, as Photos, Videos or both. Pick with a click, Ctrl/⌘-click, Shift-click, by dragging a box (Ctrl/⌘ or Shift
+adds to what's picked) or a group's checkbox; Ctrl/⌘+A picks all, Esc clears. One file downloads as is under the camera's
+name; several come as a zip (stored, not recompressed, one folder per item), streamed so large video sets don't sit in memory.
+
 ## Deleting the camera originals
 `POST /api/admin/purge-originals` counts the camera originals (each item's `raw/` folder and the loose shots); with
 `{"apply": true}` it deletes them. Photos keep their framed copy and videos their web copy; loose shots, photos never framed
